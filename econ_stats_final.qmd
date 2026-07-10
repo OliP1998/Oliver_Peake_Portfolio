@@ -1,0 +1,173 @@
+---
+title: "Video Games as a predictor of School Grades"
+author: "Kyle Lam, Xiyang Li, and Oliver Peake"
+date: last-modified
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: show
+    embed-resources: true
+---
+
+---Econ Stats Final Project---
+By: Kyle Lam, Xiyang Li, and Oliver Peake
+Using predictive variables such as sleep and gaming habits to predict a student's school performance. 
+
+**Libraries:**<br>
+```{r}
+#| message: false
+#| warning: false
+library(dplyr)
+library(janitor)
+library(ggplot2)
+library(tidyr)
+library(readr)
+library(corrplot)
+```
+
+**Data:**<br>
+Importing the data from the CSV file from Kaggle
+```{r}
+gaming_data = read.csv("Gaming_Academic_Performance.csv")
+df = gaming_data
+```
+| Variable | Description |
+|---|---|
+| `student_id` | Unique identifier for each student |
+| `age` | Student's age in years 16-25 |
+| `gender` | Student's reported gender (Male/Female) |
+| `gaming_hours` | Average daily hours spent gaming |
+| `study_hours` | Average daily hours spent studying |
+| `sleep_hours` | Average nightly hours of sleep |
+| `attendance` | Percentage of attendance by student |
+| `gaming_genre` | Preferred gaming category (FPS, RPG, Casual)|
+| `social_activity` |  Time spent on social activities per day (in hours) |
+| `device_usage` | Total daily screen time including gaming and other device usage (in hours) |
+| `reaction_time_ms` | Cognitive reaction time in milliseconds (lower values indicate better performance). |
+| `addiction_score` | Estimated gaming addiction level based on gaming and device usage patterns|
+| `stress_level` | Self-reported stress level, encoded as Low / Medium / High |
+| `grades` | Student's academic performance (0–100 scale) |
+<br>
+Now we have our definitions of the columns we can checking the structure and summary of the data, as well if there are any Na values. 
+```{r}
+str(df)
+summary(df)
+sum(is.na(df))
+```
+We see that there are no Na entries.
+
+We then check for unique values in the chr columns
+```{r}
+
+df |> select (where(is.character)) |> lapply(unique)
+```
+
+
+
+**Data Cleaning:** <br>
+First we are checking for unique values in the chr columns
+```{r}
+df |> select (where(is.character)) |> lapply(unique)
+```
+
+Next we will be recoding the `stress_levels` and `gender` values from chr responses to corresponding int values and placing them into a new dataframe. 
+```{r}
+df_clean <- df |> 
+    mutate(gender = ifelse(gender == "Male", 1,0)) |>
+    mutate(stress_level =case_when(
+        stress_level == "Low" ~ 1 ,
+        stress_level == "Medium" ~ 2,
+        stress_level == "High" ~ 3
+            ))|>
+        select(-gaming_genre)
+```
+
+Now we have a new clean dataframe, only containing numerical values. Next, we would like to find what exogenous variables can/should be used for our modeling. 
+<br>
+<br>
+We are doing this with a rounded correlation matrix specifally referenceing the grades column
+```{r}
+round(sort(cor(df_clean)["grades",]),3)
+corrplot(cor(df_clean))
+```
+
+Based on the correlation matrix and plotting in relation to the grades; `gaming_hours`, `addiction_score`, `stress_level`, `device usage`, and `study_hours` are all above .495 correlation and viable for usage as predictor variables.
+<br>
+
+However, we feel that there is a likely chance of a strong correlation between `gaming_hours` and `addiction_score`, so we will check for a correlation between the two to avoid colinearity between the two affecting our model. 
+Then we are checking the correlation between `gaming_hours` and `addiction_scores`.
+```{r}
+cor(df_clean$gaming_hours, df_clean$addiction_score)
+```
+
+As suspected, the correlation between `gaming_hours` and `addiction_score` is .909, so we will be dropping it from our usage. Our chosen predictor variables are now `gaming_hours` and `study_hours`, which seem to be intuitive. Our third, `stress_level`, is a potential third, but first we want to check for correlation with other variables to see if its posibly collinear.
+```{r}
+round(sort(cor(df_clean)["stress_level",]),3)
+```
+<br>
+
+There does not appear to be anything with a strong correlation between other potential predictors and `stress_level`, so we can safely include it in the model without concern for collinearity.
+
+
+**Model overview:**<br>
+Predictors: `gaming_hours`, `study_hours`, `stress_level` <br>
+Dependent variable: `grades`
+```{r}
+ModelGamingGrades = lm(grades ~ gaming_hours+study_hours+stress_level, data = df_clean)
+summary(ModelGamingGrades)
+
+ggplot(df_clean, aes(x = ModelGamingGrades$fitted.values, y = grades)) +
+    geom_point(alpha= .3 ) +
+    geom_abline(slope = 1, intercept = 0, col = "red" ) +
+    labs(x = "Predicted Grades", y = "Actual Grades",
+    title = "Predicted Vs Actual Grades")
+```
+
+**Analysis of first model:**<br>
+The first model explains approximately 83.5% of the variance in student grades (R² = 0.835), indicating a strong fit. The residual standard error (RSE) is 9.09 grade points, meaning predictions deviate from actual grades by about 9 points on average, which leaves some room for improvement. All three predictors carry p-values well below the 0.05 threshold, confirming that none of their effects are due to chance.
+
+Looking at the individual coefficients: <br>
+`gaming_hours` has a negative coefficient of -5.6, meaning each additional hour of daily gaming is associated with a 5.6 grade point decrease in grades, holding other variables constant. <br> `study_hours` has a positive coefficient of +6.5, meaning each additional hour of studying is associated with a 6.5 grade point increase. <br>
+`stress_level` has a negative coefficient of -2.2, meaning each one-unit increase in stress (Low to Medium, or Medium to High) is associated with a 2.2 grade point decrease. <br>
+All three directions are intuitive and consistent with expectations.
+
+To increase the accuracy of our model, we will add `sleep_hours`. Although the correlation matrix showed sleep_hours at only .250 with grades, we believe this undersells its importance — sleep hours alone do not tell us whether a student's waking hours are spent studying or gaming, so its true effect may be masked without the other predictors present.<br>
+<br>
+**Updated Model Overview:**<br>
+
+predictor variables: `gaming_hours`, `study_hours`, `stress_level`, `sleep_hours` <br>
+dependent variable: `grades`
+```{r}
+ModelGamingGrades_2 = lm(grades ~ gaming_hours+study_hours+stress_level+sleep_hours, data = df_clean)
+summary(ModelGamingGrades_2)
+```
+We now have our second model from the data including, `sleep_hours`. 
+
+We want to check for a for the `sleep_hours` and `stress_level` correlation to see if something is there that can explain its lower correlation. 
+```{r} 
+cor(df_clean$sleep_hours, df_clean$stress_level)
+```
+Since its -.27 there seems to be something there, but its small. Our thoughts are that likely when sleep was not included in the model, `stress_levels` were absorbing some of the sleeps effects. By adding it, the model is likely now more capable of isolating each's contribution to grades. 
+
+**Analysis of second model:**
+The second model explains approximately 89.1% of the variance in student grades (R^2  = 0.891), a meaningful improvement over the first model. The residual standard error (RSE) drops to 7.39 grade points, about 1.7 points more accurate than Model 1, confirming that adding `sleep_hours` increased our predictive power. All four predictors carry p-values well below the 0.05 threshold (all <2e-16), confirming that none of their effects are due to chance.
+
+Looking at the individual coefficients: <br>
+`gaming_hours` has a negative coefficient of -4.98, meaning each additional hour of daily gaming is associated with a 4.98 grade point decrease in grades, holding other variables constant. <br>
+`study_hours` has a positive coefficient of +6.13, meaning each additional hour of studying is associated with a 6.13 grade point increase, consistent with the first model.<br>
+`sleep_hours` has a positive coefficient of +3.95, meaning each additional hour of sleep per night is associated with a 3.95 grade point increase.<br>
+`stress_level` has a positive coefficient of +1.95, which is counterintuitive as we would expect higher stress to hurt grades. This is likely due to the mild inverse relationship between `sleep_hours` and `stress_level` (r ≈ -0.27) meaning once sleep is controlled for, `stress_level` may be picking up a different signal and should be interpreted with caution. <br>
+
+
+```{r}
+ggplot(df_clean, aes(x = ModelGamingGrades_2$fitted.values, y = grades)) +
+    geom_point(alpha= .3 ) +
+    geom_abline(slope = 1, intercept = 0, col = "red" ) +
+    labs(x = "Predicted Grades", y = "Actual Grades",
+    title = "Predicted Vs Actual Grades")
+```
+
+**Conclusion**
+In general, the results of the multiple linear regression indicate that the performance of students has a significant relationship with the number of hours spent gaming, studying, sleeping, and level of stress. The second model is stronger since there is a higher R-squared and a lower residual standard error (RSE) than the first model. The findings indicate that both studying longer and sleeping longer are positively correlated with higher grades, whereas playing games for longer is negatively correlated with higher grades. Although the level of stress is statistically significant, its sign changes when `sleep_hours` are included so caution should be taken in its interpretation. From this analysis the best model is the Model 2 which accounts for approximately 89.1 % of the grade difference.
